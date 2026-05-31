@@ -11,9 +11,21 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
-
+	
 	"boot.dev/linko/internal/store"
+	
 )
+
+func replaceAttr(groups []string, a slog.Attr) slog.Attr {
+	if a.Key == "error" {
+		err, ok := a.Value.Any().(error)
+		if !ok {
+			return a
+		}
+		return slog.String("error", fmt.Sprintf("%+v", err))
+	}
+	return a 
+}
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -71,7 +83,8 @@ type closeFunc func() error
 func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
 	handlers := []slog.Handler{
 		slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
-			Level: slog.LevelDebug,
+			Level: 			slog.LevelDebug,
+			ReplaceAttr: 	replaceAttr,
 		}),
 	}
 	closers := []closeFunc{}
@@ -93,7 +106,8 @@ func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
 			return nil 
 		}
 		handlers = append(handlers, slog.NewJSONHandler(bufferedFile, &slog.HandlerOptions{
-			Level: slog.LevelInfo,
+			Level: 			slog.LevelInfo,
+			ReplaceAttr:	replaceAttr, 
 		}))
 		closers = append(closers, close)
 		
