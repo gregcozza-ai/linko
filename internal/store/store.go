@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,19 +28,22 @@ const (
 )
 
 type Store struct {
-	dir string
+	dir 	string
+	logger	*slog.Logger
 }
 
-func New(dir string) (*Store, error) {
+func New(dir string, logger *slog.Logger) (*Store, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return nil, err
 	}
 	return &Store{
-		dir: dir,
+		dir: 	dir,
+		logger: logger,
 	}, nil
 }
 
 func (s *Store) Create(_ context.Context, long string) (string, error) {
+	s.logger.Info("Creating new URL", "url", long)
 	const retries = 10
 	const shortCodeLen = 6
 	for range retries {
@@ -106,7 +110,7 @@ func (s *Store) Lookup(_ context.Context, short string) (string, error) {
 		return "", ErrNotFound
 	}
 	if err != nil {
-		fmt.Printf("failed to read %s: %v\n", shortcodeFilepath, err)
+		s.logger.Error("failed to read", "file", shortcodeFilepath, "error", err)
 		return "", err
 	}
 	return string(data), nil
