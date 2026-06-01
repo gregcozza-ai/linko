@@ -11,10 +11,16 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
-	
+	pkgerr "github.com/pkg/errors"
 	"boot.dev/linko/internal/store"
+	"boot.dev/linko/internal/linkoerr"
 	
 )
+
+type stackTracer interface {
+	error
+	StackTrace()	pkgerr.StackTrace
+}
 
 func replaceAttr(groups []string, a slog.Attr) slog.Attr {
 	if a.Key == "error" {
@@ -22,7 +28,22 @@ func replaceAttr(groups []string, a slog.Attr) slog.Attr {
 		if !ok {
 			return a
 		}
-		return slog.String("error", fmt.Sprintf("%+v", err))
+		attrs :=[]slog.Attr{
+			{
+				Key:	"message",
+				Value:	slog.StringValue(err.Error()),
+			},
+		}
+
+		attrs = append(attrs, linkoerr.Attrs(err)...)
+
+		if stackErr, ok := errors.AsType[stackTracer](err); ok {
+			attrs = append(attrs, slog.Attr{
+				Key:	"stack_trace",
+				Value:	slog.StringValue(fmt.Sprintf("%+v", stackErr.StackTrace())),
+			})
+		}
+		return slog.GroupAttrs("error", attrs...)
 	}
 	return a 
 }
