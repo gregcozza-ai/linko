@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	
+
 	"boot.dev/linko/internal/linkoerr"
 )
 
@@ -29,8 +29,8 @@ const (
 )
 
 type Store struct {
-	dir 	string
-	logger	*slog.Logger
+	dir    string
+	logger *slog.Logger
 }
 
 func New(dir string, logger *slog.Logger) (*Store, error) {
@@ -38,7 +38,7 @@ func New(dir string, logger *slog.Logger) (*Store, error) {
 		return nil, err
 	}
 	return &Store{
-		dir: 	dir,
+		dir:    dir,
 		logger: logger,
 	}, nil
 }
@@ -73,16 +73,18 @@ func (s *Store) List(ctx context.Context) ([]ShortURL, error) {
 	ch := make(chan ShortURL)
 	go s.walk(ctx, ch)
 	var urls []ShortURL
+	var errs []error
 	for e := range ch {
 		if e.Err != nil {
-			return urls, e.Err
+			errs = append(errs, e.Err)
+			continue
 		}
 		urls = append(urls, e)
 		if len(urls) >= maxURLs {
 			break
 		}
 	}
-	return urls, nil
+	return urls, errors.Join(errs...) 
 }
 
 func (s *Store) walk(ctx context.Context, ch chan<- ShortURL) {
@@ -108,10 +110,10 @@ func (s *Store) Lookup(_ context.Context, short string) (string, error) {
 	shortcodeFilepath := filepath.Join(s.dir, short)
 	data, err := os.ReadFile(shortcodeFilepath)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", ErrNotFound 
+		return "", ErrNotFound
 	}
 	if err != nil {
-		return "", err 
+		return "", err
 	}
 	return string(data), nil
 }
