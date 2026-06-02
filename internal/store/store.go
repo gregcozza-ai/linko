@@ -44,7 +44,6 @@ func New(dir string, logger *slog.Logger) (*Store, error) {
 }
 
 func (s *Store) Create(_ context.Context, long string) (string, error) {
-	s.logger.Info("Creating new URL", "url", long)
 	const retries = 10
 	const shortCodeLen = 6
 	for range retries {
@@ -110,10 +109,10 @@ func (s *Store) Lookup(_ context.Context, short string) (string, error) {
 	shortcodeFilepath := filepath.Join(s.dir, short)
 	data, err := os.ReadFile(shortcodeFilepath)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", ErrNotFound
+		return "", linkoerr.WithAttrs(ErrNotFound, "path", shortcodeFilepath)
 	}
 	if err != nil {
-		return "", err
+		return "", linkoerr.WithAttrs(err, "path", shortcodeFilepath)
 	}
 	return string(data), nil
 }

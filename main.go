@@ -15,51 +15,7 @@ import (
 	"boot.dev/linko/internal/store"
 	"boot.dev/linko/internal/linkoerr"
 	"boot.dev/linko/internal/build"
-	
 )
-
-type stackTracer interface {
-	error
-	StackTrace()	pkgerr.StackTrace
-}
-
-type multiError interface {
-	error
-	Unwrap() []error 
-}
-
-func errorAttrs(err error) []slog.Attr {
-	attrs := []slog.Attr{
-		{Key: "message", Value: slog.StringValue(err.Error())},
-	}
-	attrs = append(attrs, linkoerr.Attrs(err)...)
-	if stackErr, ok := errors.AsType[stackTracer](err); ok {
-		attrs = append(attrs, slog.Attr{
-			Key:	"stack_trace",
-			Value:	slog.StringValue(fmt.Sprintf("%+v", stackErr.StackTrace())),
-		})
-	}
-	return attrs 
-}
-
-func replaceAttr(groups []string, a slog.Attr) slog.Attr {
-	if a.Key == "error" {
-		err, ok := a.Value.Any().(error)
-		if !ok {
-			return a
-		}
-		// Handle multi-errors first
-		if multiErr, ok := errors.AsType[multiError](err); ok {
-			var errAttrs []slog.Attr
-			for i, e := range multiErr.Unwrap() {
-				errAttrs = append(errAttrs, slog.GroupAttrs(fmt.Sprintf("error_%d", i+1), errorAttrs(e)...))
-			}
-			return slog.GroupAttrs("errors", errAttrs...)
-		}
-		return slog.GroupAttrs("error", errorAttrs(err)...)
-	}
-	return a 
-}
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -84,13 +40,12 @@ func run(ctx context.Context, cancel context.CancelFunc, httpPort int, dataDir s
 			fmt.Fprintf(os.Stderr, "loggger cleanup error %v\n", err)
 		}
 	}()
-	env := os.Getenv("ENV")
-	hostname, _ := os.Hostname()
 	
+	hostname, _ := os.Hostname()
 	logger = logger.With(
 	slog.String("git_sha", build.GitSHA),
 	slog.String("build_time", build.BuildTime),
-	slog.String("env", env),
+	slog.String("env", os.Getenv("ENV")),
 	slog.String("hostname", hostname), 
 	)
 
@@ -165,4 +120,47 @@ func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
 		return errors.Join(errs...)
 	}
 	return slog.New(slog.NewMultiHandler(handlers...)), closer, nil 
+}
+
+type stackTracer interface {
+	error
+	StackTrace()	pkgerr.StackTrace
+}
+
+type multiError interface {
+	error
+	Unwrap() []error 
+}
+
+func errorAttrs(err error) []slog.Attr {
+	attrs := []slog.Attr{
+		{Key: "message", Value: slog.StringValue(err.Error())},
+	}
+	attrs = append(attrs, linkoerr.Attrs(err)...)
+	if stackErr, ok := errors.AsType[stackTracer](err); ok {
+		attrs = append(attrs, slog.Attr{
+			Key:	"stack_trace",
+			Value:	slog.StringValue(fmt.Sprintf("%+v", stackErr.StackTrace())),
+		})
+	}
+	return attrs 
+}
+
+func replaceAttr(groups []string, a slog.Attr) slog.Attr {
+	if a.Key == "error" {
+		err, ok := a.Value.Any().(error)
+		if !ok {
+			return a
+		}
+		// Handle multi-errors first
+		if multiErr, ok := errors.AsType[multiError](err); ok {
+			var errAttrs []slog.Attr
+			for i, e := range multiErr.Unwrap() {
+				errAttrs = append(errAttrs, slog.GroupAttrs(fmt.Sprintf("error_%d", i+1), errorAttrs(e)...))
+			}
+			return slog.GroupAttrs("errors", errAttrs...)
+		}
+		return slog.GroupAttrs("error", errorAttrs(err)...)
+	}
+	return a 
 }

@@ -21,12 +21,6 @@ type server struct {
 	cancel     context.CancelFunc
 }
 
-const logContextKey contextKey = "log_context"
-
-type LogContext struct {
-	Username string 
-}
-
 func newServer(store store.Store, port int, logger *slog.Logger, cancel context.CancelFunc) *server {
 	mux := http.NewServeMux()
 
@@ -61,22 +55,11 @@ func (s *server) start() error {
 	if err := s.httpServer.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
-
 	return nil
 }
 
 func (s *server) shutdown(ctx context.Context) error {
-
 	return s.httpServer.Shutdown(ctx)
-}
-
-func (s *server) handlerShutdown(w http.ResponseWriter, r *http.Request) {
-	if os.Getenv("ENV") == "production" {
-		http.NotFound(w, r)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
-	go s.cancel()
 }
 
 type spyReadCloser struct {
@@ -104,28 +87,37 @@ func (w *spyResponseWriter) Write(p []byte) (int, error) {
 	w.bytesWritten += n
 	return n, err
 }
+
 func (w *spyResponseWriter) WriteHeader(statusCode int) {
 	w.statusCode = statusCode
 	w.ResponseWriter.WriteHeader(statusCode)
 }
 
+const logContextKey contextKey = "log_context"
+
+type LogContext struct {
+	Username 	string 
+	Error 		error 
+}
+
+func httpError(ctx context.Context, w http.ResponseWriter, status int, err error) {
+	if logCtx, ok := ctx.Value(logContextKey).(*LogContext); ok {
+		logCtx.Error = err
+	}
+	http.Error(w, err.Error(), status)
+}
+
 func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			// Track request duration
 			start := time.Now()
-
-			// Spy on request body
 			spyReader := &spyReadCloser{ReadCloser: r.Body}
 			r.Body = spyReader
-
-			// Spy on response
 			spyWriter := &spyResponseWriter{ResponseWriter: w}
 
 			logCtx := &LogContext{}
 			r = r.WithContext(context.WithValue(r.Context(), logContextKey, logCtx))
 
-			// Process request
 			next.ServeHTTP(spyWriter, r)
 
 			attrs := []any {
@@ -140,9 +132,19 @@ func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 			if logCtx.Username != "" {
 				attrs = append(attrs, slog.String("user", logCtx.Username))
 			}
-			// Log all metadata
-			logger.Info("Served request", attrs...)
-						
+			if logCtx.Error != nil {
+				attrs = append(attrs, slog.Any("error", logCtx.Error))
+			}
+			logger.Info("Served request", attrs...)	
 		})
 	}
+}
+
+func (s *server) handlerShutdown(w http.ResponseWriter, r *http.Request) {
+	if os.Getenv("ENV") == "production" {
+		http.NotFound(w, r)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	go s.cancel()
 }
