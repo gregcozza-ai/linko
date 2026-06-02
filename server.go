@@ -21,6 +21,12 @@ type server struct {
 	cancel     context.CancelFunc
 }
 
+const logContextKey contextKey = "log_context"
+
+type LogContext struct {
+	Username string 
+}
+
 func newServer(store store.Store, port int, logger *slog.Logger, cancel context.CancelFunc) *server {
 	mux := http.NewServeMux()
 
@@ -116,12 +122,13 @@ func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 			// Spy on response
 			spyWriter := &spyResponseWriter{ResponseWriter: w}
 
+			logCtx := &LogContext{}
+			r = r.WithContext(context.WithValue(r.Context(), logContextKey, logCtx))
+
 			// Process request
 			next.ServeHTTP(spyWriter, r)
 
-			// Log all metadata
-			logger.Info(
-				"Served request",
+			attrs := []any {
 				slog.String("method", r.Method),
 				slog.String("path", r.URL.Path),
 				slog.String("client_ip", r.RemoteAddr),
@@ -129,7 +136,13 @@ func requestLogger(logger *slog.Logger) func(http.Handler) http.Handler {
 				slog.Int("request_body_bytes", spyReader.bytesRead),
 				slog.Int("response_status", spyWriter.statusCode),
 				slog.Int("response_body_bytes", spyWriter.bytesWritten),
-			)
+			}			
+			if logCtx.Username != "" {
+				attrs = append(attrs, slog.String("user", logCtx.Username))
+			}
+			// Log all metadata
+			logger.Info("Served request", attrs...)
+						
 		})
 	}
 }
