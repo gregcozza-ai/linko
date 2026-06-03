@@ -1,7 +1,7 @@
 package main
 
 import (
-	"bufio"
+	//"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -18,6 +18,7 @@ import (
 	"boot.dev/linko/internal/linkoerr"
 	"boot.dev/linko/internal/store"
 	pkgerr "github.com/pkg/errors"
+	"gopkg.in/natefinch/lumberjack.v2"
 )
 
 func main() {
@@ -82,7 +83,7 @@ func run(ctx context.Context, cancel context.CancelFunc, httpPort int, dataDir s
 type closeFunc func() error
 
 func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
-	noColor := !isatty.IsTerminal(os.Stderr.Fd()) && !isatty.IsCygwinTerminal(os.Stderr.Fd())
+	noColor := !isatty.IsTerminal(os.Stderr.Fd()) || isatty.IsCygwinTerminal(os.Stderr.Fd())
 	handlers := []slog.Handler{
 		tint.NewHandler(os.Stderr, &tint.Options{
 			Level: 			slog.LevelDebug,
@@ -92,6 +93,27 @@ func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
 	}
 	closers := []closeFunc{}
 
+	if logFile != "" {
+		logger := &lumberjack.Logger{
+			Filename:	logFile,
+			MaxSize:	1,
+			MaxAge:		28,
+			MaxBackups:	10,
+			LocalTime:	false,
+			Compress:	true,
+		}
+		handlers = append(handlers, slog.NewJSONHandler(logger, &slog.HandlerOptions{
+			Level:		slog.LevelInfo,
+			ReplaceAttr: replaceAttr,
+		}))
+		closers = append(closers, func() error {
+			if err := logger.Close(); err != nil {
+				return fmt.Errorf("failed to close log file: %w", err)
+			}
+			return nil 
+		})
+	}
+/* This is for the buffered log file, i commented it out to use lumberjack 
 	if logFile != "" {
 		file, err := os.OpenFile(logFile, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
 		if err != nil {
@@ -112,9 +134,9 @@ func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
 			Level:       slog.LevelInfo,
 			ReplaceAttr: replaceAttr,
 		}))
-		closers = append(closers, close)
+		closers = append(closers, close) 
 
-	}
+	} */
 	closer := func() error {
 		var errs []error
 		for _, close := range closers {

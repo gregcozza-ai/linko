@@ -4,3 +4,4 @@ linko
 vendor/
 *.log
 .vscode
+*.gz
