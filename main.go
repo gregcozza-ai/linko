@@ -11,10 +11,13 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
-	pkgerr "github.com/pkg/errors"
-	"boot.dev/linko/internal/store"
-	"boot.dev/linko/internal/linkoerr"
+	
+	"github.com/lmittmann/tint"
+	"github.com/mattn/go-isatty"
 	"boot.dev/linko/internal/build"
+	"boot.dev/linko/internal/linkoerr"
+	"boot.dev/linko/internal/store"
+	pkgerr "github.com/pkg/errors"
 )
 
 func main() {
@@ -40,13 +43,13 @@ func run(ctx context.Context, cancel context.CancelFunc, httpPort int, dataDir s
 			fmt.Fprintf(os.Stderr, "loggger cleanup error %v\n", err)
 		}
 	}()
-	
+
 	hostname, _ := os.Hostname()
 	logger = logger.With(
-	slog.String("git_sha", build.GitSHA),
-	slog.String("build_time", build.BuildTime),
-	slog.String("env", os.Getenv("ENV")),
-	slog.String("hostname", hostname), 
+		slog.String("git_sha", build.GitSHA),
+		slog.String("build_time", build.BuildTime),
+		slog.String("env", os.Getenv("ENV")),
+		slog.String("hostname", hostname),
 	)
 
 	st, err := store.New(dataDir, logger)
@@ -76,39 +79,41 @@ func run(ctx context.Context, cancel context.CancelFunc, httpPort int, dataDir s
 	return 0
 }
 
-type closeFunc func() error 
+type closeFunc func() error
 
 func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
+	noColor := !isatty.IsTerminal(os.Stderr.Fd()) && !isatty.IsCygwinTerminal(os.Stderr.Fd())
 	handlers := []slog.Handler{
-		slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
+		tint.NewHandler(os.Stderr, &tint.Options{
 			Level: 			slog.LevelDebug,
 			ReplaceAttr: 	replaceAttr,
+			NoColor: 		noColor,
 		}),
 	}
 	closers := []closeFunc{}
-	
+
 	if logFile != "" {
 		file, err := os.OpenFile(logFile, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
 		if err != nil {
 			return nil, nil, fmt.Errorf("failed to open log file: %w", err)
 		}
 		bufferedFile := bufio.NewWriterSize(file, 8192)
-		
-		close := func() error{
+
+		close := func() error {
 			if err := bufferedFile.Flush(); err != nil {
-				return fmt.Errorf("failed to flush log file: %w", err) 
+				return fmt.Errorf("failed to flush log file: %w", err)
 			}
 			if err := file.Close(); err != nil {
 				return fmt.Errorf("failed to close log file: %w", err)
 			}
-			return nil 
+			return nil
 		}
 		handlers = append(handlers, slog.NewJSONHandler(bufferedFile, &slog.HandlerOptions{
-			Level: 			slog.LevelInfo,
-			ReplaceAttr:	replaceAttr, 
+			Level:       slog.LevelInfo,
+			ReplaceAttr: replaceAttr,
 		}))
 		closers = append(closers, close)
-		
+
 	}
 	closer := func() error {
 		var errs []error
@@ -119,17 +124,17 @@ func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
 		}
 		return errors.Join(errs...)
 	}
-	return slog.New(slog.NewMultiHandler(handlers...)), closer, nil 
+	return slog.New(slog.NewMultiHandler(handlers...)), closer, nil
 }
 
 type stackTracer interface {
 	error
-	StackTrace()	pkgerr.StackTrace
+	StackTrace() pkgerr.StackTrace
 }
 
 type multiError interface {
 	error
-	Unwrap() []error 
+	Unwrap() []error
 }
 
 func errorAttrs(err error) []slog.Attr {
@@ -139,11 +144,11 @@ func errorAttrs(err error) []slog.Attr {
 	attrs = append(attrs, linkoerr.Attrs(err)...)
 	if stackErr, ok := errors.AsType[stackTracer](err); ok {
 		attrs = append(attrs, slog.Attr{
-			Key:	"stack_trace",
-			Value:	slog.StringValue(fmt.Sprintf("%+v", stackErr.StackTrace())),
+			Key:   "stack_trace",
+			Value: slog.StringValue(fmt.Sprintf("%+v", stackErr.StackTrace())),
 		})
 	}
-	return attrs 
+	return attrs
 }
 
 func replaceAttr(groups []string, a slog.Attr) slog.Attr {
@@ -162,5 +167,5 @@ func replaceAttr(groups []string, a slog.Attr) slog.Attr {
 		}
 		return slog.GroupAttrs("error", errorAttrs(err)...)
 	}
-	return a 
+	return a
 }
