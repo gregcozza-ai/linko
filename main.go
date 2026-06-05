@@ -100,7 +100,7 @@ func initializeLogger(logFile string) (*slog.Logger, closeFunc, error) {
 	if logFile != "" {
 		logger := &lumberjack.Logger{
 			Filename:	logFile,
-			MaxSize:	1,
+			MaxSize:	500,
 			MaxAge:		28,
 			MaxBackups:	10,
 			LocalTime:	false,
