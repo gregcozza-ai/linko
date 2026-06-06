@@ -21,7 +21,9 @@ import (
 	"boot.dev/linko/internal/store"
 	pkgerr "github.com/pkg/errors"
 	"gopkg.in/natefinch/lumberjack.v2"
+
 )
+
 
 var sensitiveKeys = []string{"password", "key", "apikey", "secret", "pin", "creditcardno", "user"}
 
@@ -38,6 +40,18 @@ func main() {
 }
 
 func run(ctx context.Context, cancel context.CancelFunc, httpPort int, dataDir string) int {
+	// Call initTracing
+	shutdownTracing, err := initTracing(context.Background())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to intitalize tracing: %v\n", err)
+		return 1 
+	}
+	defer func() {
+		if err := shutdownTracing(context.Background()); err != nil {
+			fmt.Fprintf(os.Stderr, "tracing shutdown error: %v\n", err)
+		}
+	}() 
+
 	logger, closeFunc, err := initializeLogger(os.Getenv("LINKO_LOG_FILE"))
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "failed to initialize logger: %v", err)
@@ -207,3 +221,4 @@ func replaceAttr(groups []string, a slog.Attr) slog.Attr {
 	}
 	return a
 }
+
